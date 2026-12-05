@@ -33,10 +33,10 @@ final class StatusItemController: NSObject {
         button.toolTip = statusLine
     }
 
-    /// A mug sized like Apple's own menu bar icons (Wi-Fi, battery): empty when off, full when on,
-    /// whether you or your agents turned it on.
+    /// A compact mug for the menu bar: empty when off, full when on, whether you or your agents
+    /// turned it on. The 14 pt size leaves clearance in shorter external-display menu bars.
     static func menuBarImage(awake: Bool, agents: Bool) -> NSImage? {
-        let config = NSImage.SymbolConfiguration(pointSize: 16, weight: .medium)
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         let mug = NSImage(systemSymbolName: awake ? "mug.fill" : "mug", accessibilityDescription: nil)?
             .withSymbolConfiguration(config)
         mug?.isTemplate = true
