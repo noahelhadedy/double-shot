@@ -1,0 +1,71 @@
+{
+ "fill-specializations": [
+  {
+   "value": {
+    "solid": "srgb:0.94902,0.94902,0.94902,1.00000"
+   }
+  },
+  {
+   "appearance": "dark",
+   "value": {
+    "linear-gradient": [
+     "srgb:0.20392,0.20392,0.21569,1.00000",
+     "srgb:0.10588,0.10588,0.11373,1.00000"
+    ],
+    "orientation": {
+     "start": {
+      "x": 0.5,
+      "y": 0
+     },
+     "stop": {
+      "x": 0.5,
+      "y": 1
+     }
+    }
+   }
+  }
+ ],
+ "groups": [
+  {
+   "layers": [
+    {
+     "image-name": "glasses.png",
+     "name": "glasses",
+     "glass": false
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0
+   },
+   "specular": false,
+   "translucency": {
+    "enabled": false,
+    "value": 0.5
+   }
+  },
+  {
+   "layers": [
+    {
+     "image-name": "shadow.png",
+     "name": "shadow",
+     "glass": false
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0
+   },
+   "specular": false,
+   "translucency": {
+    "enabled": false,
+    "value": 0.5
+   }
+  }
+ ],
+ "supported-platforms": {
+  "squares": [
+   "macOS"
+  ]
+ }
+}

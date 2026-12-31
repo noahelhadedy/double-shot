@@ -333,3 +333,12 @@ final class AgentMonitor {
         return String(decoding: buffer.prefix(Int(length)).map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 }
+
+#if DEBUG
+extension AgentMonitor {
+    func pretendWorking() {
+        running = [Status(kind: AgentKind.all[0], sessions: 2, backgroundRuns: 0, isWorking: true),
+                   Status(kind: AgentKind.all[1], sessions: 1, backgroundRuns: 0, isWorking: false)]
+    }
+}
+#endif

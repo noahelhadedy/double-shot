@@ -10,6 +10,10 @@
 	<string>DoubleShot</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
+	<key>CFBundleIconName</key>
+	<string>AppIcon</string>
+	<key>NSAccentColorName</key>
+	<string>AccentColor</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.noahelhadedy.DoubleShot</string>
 	<key>CFBundleInfoDictionaryVersion</key>

@@ -1,12 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Shows the welcome steps once, on the first launch.
+/// Shows the welcome once, on the first launch.
 @MainActor
 final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
     private var onFinish: ((Bool) -> Void)?
 
-    init(engine: AwakeEngine, startAt step: WelcomeView.Step = .hello, onFinish: @escaping (_ openPanel: Bool) -> Void) {
+    init(engine: AwakeEngine, onFinish: @escaping (_ openPanel: Bool) -> Void) {
         let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.titlebarAppearsTransparent = true
@@ -17,10 +17,10 @@ final class WelcomeWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         self.onFinish = onFinish
         window.delegate = self
-        let hosting = NSHostingController(rootView: WelcomeView(engine: engine, finish: { [weak self] openPanel in
-            self?.complete(openPanel: openPanel)
-        }, step: step))
-        // The window takes exactly the view's size, header running under the title bar
+        let hosting = NSHostingController(rootView: WelcomeView(engine: engine, finish: { [weak self] in
+            self?.complete(openPanel: true)
+        }))
+        // The window takes exactly the view's size
         hosting.sizingOptions = .preferredContentSize
         window.contentViewController = hosting
     }

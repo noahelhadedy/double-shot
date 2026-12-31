@@ -3,6 +3,7 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let engine = AwakeEngine()
+    private let screen = BuiltInScreen()
     private var statusItem: StatusItemController?
     private lazy var settings = SettingsWindowController(engine: engine)
     private var welcome: WelcomeWindowController?
@@ -16,19 +17,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         NSApp.mainMenu = Self.makeMainMenu()
-        statusItem = StatusItemController(engine: engine) { [weak self] tab in
+        statusItem = StatusItemController(engine: engine, screen: screen) { [weak self] tab in
             self?.settings.show(tab)
         }
         engine.onChange = { [weak self] in self?.statusItem?.refresh() }
         engine.start()
+        // The engine owns prefs.onChange; the screen hangs on after it
+        let engineUpdate = engine.prefs.onChange
+        engine.prefs.onChange = { [weak self] in
+            engineUpdate?()
+            self?.screen.update()
+        }
+        screen.onChange = { [weak self] in self?.statusItem?.refresh() }
+        screen.start()
         if !engine.prefs.welcomeDone { showWelcome() }
     }
 
-    func showWelcome(at step: WelcomeView.Step = .hello) {
-        // A Mac without a lid has no lid step
-        let step = step == .lid && !SystemState.hasLid ? .agents : step
+    func showWelcome() {
         welcome?.close()
-        welcome = WelcomeWindowController(engine: engine, startAt: step) { [weak self] openPanel in
+        welcome = WelcomeWindowController(engine: engine) { [weak self] openPanel in
             self?.engine.prefs.welcomeDone = true
             self?.welcome = nil
             if openPanel { self?.statusItem?.showPanel() }
@@ -37,6 +44,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        screen.shutdown()
         engine.shutdown()
     }
 
@@ -47,14 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let minutes = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                 .queryItems?.first { $0.name == "minutes" }?.value.flatMap(Int.init)
             switch command {
-            case "on": engine.turnOn(minutes: minutes ?? engine.prefs.defaultMinutes)
+            case "on": engine.turnOn(minutes: minutes ?? 0)
             case "off": engine.turnOff()
             case "toggle": engine.toggle()
             case "panel": statusItem?.showPanel()
-            case "welcome":
-                let step = URLComponents(url: url, resolvingAgainstBaseURL: false)?
-                    .queryItems?.first { $0.name == "step" }?.value.flatMap(WelcomeView.Step.init(rawValue:))
-                showWelcome(at: step ?? .hello)
+            case "welcome": showWelcome()
             case "settings":
                 let tab = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                     .queryItems?.first { $0.name == "tab" }?.value.flatMap(SettingsTab.init(rawValue:))
@@ -91,6 +96,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 let app = NSApplication.shared
+#if DEBUG
+// DS_PREVIEW=panel|general|lid|agents|screen|about|welcome shows one window in a made up state,
+// with nothing running behind it. For screenshots, debug builds only.
+if let scene = ProcessInfo.processInfo.environment["DS_PREVIEW"] {
+    Preview.run(scene)
+}
+#endif
 let delegate = AppDelegate()
 app.delegate = delegate
 

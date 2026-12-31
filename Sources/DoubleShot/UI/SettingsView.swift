@@ -1,14 +1,14 @@
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable {
-    case general, lid, agents, safety, about
+    case general, lid, agents, screen, about
 
     var title: String {
         switch self {
         case .general: "General"
         case .lid: "Lid Closed"
         case .agents: "AI Agents"
-        case .safety: "Safety"
+        case .screen: "Screen"
         case .about: "About"
         }
     }
@@ -17,9 +17,9 @@ enum SettingsTab: String, CaseIterable {
         switch self {
         case .general: "gearshape"
         case .lid: "laptopcomputer"
-        case .agents: "sparkles"
-        case .safety: "shield.lefthalf.filled"
-        case .about: "cup.and.saucer"
+        case .agents: "terminal"
+        case .screen: "sun.max"
+        case .about: "info.circle"
         }
     }
 }
@@ -29,7 +29,30 @@ enum Links {
     static let repository = URL(string: "https://github.com/noahelhadedy/double-shot")!
 }
 
-private let formWidth: CGFloat = 480
+private let formWidth: CGFloat = 460
+
+/// The small gray text under a section. One sentence, two at most.
+private struct Note: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private extension View {
+    /// Every tab: grouped form, one width, as tall as it needs, the app's accent.
+    func settingsForm() -> some View {
+        formStyle(.grouped)
+            .frame(width: formWidth)
+            .fixedSize()
+            .toggleStyle(AccentSwitch(size: .small))
+    }
+}
 
 // MARK: - General
 
@@ -41,15 +64,15 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Open Double Shot when you log in", isOn: Binding(
+                Toggle("Open at login", isOn: Binding(
                     get: { startAtLogin },
                     set: { enabled in
                         loginMessage = LoginItem.set(enabled)
                         startAtLogin = LoginItem.isEnabled
                     }
                 ))
-                Toggle("Turn on when Double Shot opens", isOn: $prefs.turnOnAtLaunch)
-                Toggle("Tell me when a new version is out", isOn: $prefs.checkForUpdates)
+                Toggle("Turn on when it opens", isOn: $prefs.turnOnAtLaunch)
+                Toggle("Tell me about new versions", isOn: $prefs.checkForUpdates)
             } footer: {
                 if let loginMessage {
                     HStack {
@@ -63,29 +86,36 @@ struct GeneralSettingsView: View {
                 }
             }
             Section {
-                Picker("Clicking the cup keeps it awake", selection: $prefs.defaultMinutes) {
-                    ForEach(StatusItemController.durations, id: \.minutes) { duration in
-                        Text(duration.minutes == 0 ? "Until you turn it off" : "For \(duration.title)").tag(duration.minutes)
+                Toggle("Keep the display on too", isOn: $prefs.keepDisplayOn)
+            }
+            Section {
+                Picker("Turn off on low battery", selection: Binding(
+                    get: { prefs.batteryGuard ? prefs.batteryGuardPercent : 0 },
+                    set: { percent in
+                        prefs.batteryGuard = percent > 0
+                        if percent > 0 { prefs.batteryGuardPercent = percent }
+                    }
+                )) {
+                    Text("Never").tag(0)
+                    Divider()
+                    ForEach([10, 15, 20, 30, 50], id: \.self) { percent in
+                        Text("At \(percent)%").tag(percent)
                     }
                 }
-                Toggle("Keep the display on too", isOn: $prefs.keepDisplayOn)
-                Toggle("Clicking the cup switches it on and off", isOn: $prefs.leftClickToggles)
+                Toggle("Turn off when the Mac gets hot", isOn: $prefs.heatGuard)
             } footer: {
-                Text(prefs.leftClickToggles ? "Right click the cup for the panel." : "Option click the cup to switch it on and off without opening the panel.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Note("With the lid closed it lets go sooner, since a Mac in a bag can't cool down.")
             }
-            Section("Automation") {
-                LabeledContent("Turn on") { Text("doubleshot://on?minutes=30").textSelection(.enabled) }
-                LabeledContent("Turn off") { Text("doubleshot://off").textSelection(.enabled) }
-                LabeledContent("Toggle") { Text("doubleshot://toggle").textSelection(.enabled) }
-                LabeledContent("Open the panel") { Text("doubleshot://panel").textSelection(.enabled) }
+            Section {
+                DisclosureGroup("Links for Shortcuts and scripts") {
+                    LabeledContent("Turn on") { Text("doubleshot://on?minutes=30").textSelection(.enabled) }
+                    LabeledContent("Turn off") { Text("doubleshot://off").textSelection(.enabled) }
+                    LabeledContent("Switch") { Text("doubleshot://toggle").textSelection(.enabled) }
+                    LabeledContent("Open the panel") { Text("doubleshot://panel").textSelection(.enabled) }
+                }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize()
+        .settingsForm()
         .onAppear {
             startAtLogin = LoginItem.isEnabled
             loginMessage = LoginItem.needsApproval ? "Waiting for your OK in System Settings." : nil
@@ -112,19 +142,18 @@ struct LidSettingsView: View {
                 Section {
                     if engine.isLidSetUp {
                         LabeledContent {
-                            Button("Remove Permission…") { change { LidHold.uninstall() } }
+                            Button("Remove…") { change { LidHold.uninstall() } }
                                 .disabled(isWorking)
                         } label: {
-                            Label("Lid closed mode is ready", systemImage: "checkmark.circle.fill")
-                                .foregroundStyle(.green)
+                            Text("Permission given")
                         }
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Without an external display, macOS sleeps when you close the lid. To keep working, Double Shot needs your password once.")
-                            Text("It adds one rule to /etc/sudoers.d that lets it switch sleep and Low Power Mode on and off. Nothing else.")
+                            Text("To keep going with the lid closed, Double Shot needs your password once.")
+                            Text("It adds one rule in /etc/sudoers.d to switch sleep and Low Power Mode. Nothing else.")
                                 .foregroundStyle(.secondary)
                             HStack {
-                                Button("Allow Lid Closed Mode…") { change { LidHold.install() } }
+                                Button("Allow…") { change { LidHold.install() } }
                                     .buttonStyle(.borderedProminent)
                                     .disabled(isWorking)
                                 if isWorking { ProgressView().controlSize(.small) }
@@ -140,19 +169,14 @@ struct LidSettingsView: View {
                 Section {
                     // Shown off until it's set up, so it never looks on while it can't work
                     Toggle("Keep working with the lid closed", isOn: engine.isLidSetUp ? $prefs.lidClosed : .constant(false))
-                    Toggle("Use Low Power Mode while the lid is closed", isOn: $prefs.lowPowerWhileClosed)
+                    Toggle("Use Low Power Mode while closed", isOn: $prefs.lowPowerWhileClosed)
                 } footer: {
-                    Text("Works for your own sessions and for AI agents. With the lid closed the display goes dark right away, and when the work is done Double Shot puts your Mac to sleep. While it's held, Apple menu > Sleep does nothing, so use Sleep Now in the panel. With an external display connected, a closed lid is a normal desk setup and these rules step aside.")
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Note("The display goes dark, and your Mac sleeps once the work is done. To sleep sooner, use Sleep Now in the panel.")
                 }
                 .disabled(!engine.isLidSetUp)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize()
+        .settingsForm()
     }
 
     private func change(_ action: @escaping () -> LidHold.SetupResult) {
@@ -188,17 +212,14 @@ struct AgentSettingsView: View {
         Form {
             Section {
                 Toggle("Stay awake while AI agents work", isOn: $prefs.agentMode)
-                Picker("Let go after they're quiet for", selection: $prefs.agentGraceMinutes) {
+                Picker("Let go once they're quiet for", selection: $prefs.agentGraceMinutes) {
                     ForEach([1, 2, 3, 5, 10], id: \.self) { minutes in
                         Text("\(minutes) min").tag(minutes)
                     }
                 }
                 .disabled(!prefs.agentMode)
             } footer: {
-                Text("No setup needed. Double Shot watches for agents that are actually working, not just open. A background run (claude -p, codex exec) counts until it ends. With lid closed mode on, they keep going with the lid shut too.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Note("Counts agents that are working, not ones that are just open. Works with \(AgentKind.all.map(\.name).formatted()).")
             }
 
             Section("Right now") {
@@ -209,24 +230,13 @@ struct AgentSettingsView: View {
                 } else {
                     ForEach(engine.agents.running) { agent in
                         LabeledContent {
-                            HStack(spacing: 6) {
-                                Circle()
-                                    .fill(agent.isWorking ? Color.green : Color.secondary.opacity(0.4))
-                                    .frame(width: 8, height: 8)
-                                Text(agent.kind.countsUntilExit ? "Running" : agent.backgroundRuns > 0 ? "Background run" : (agent.isWorking ? "Working" : "Idle"))
-                            }
+                            Text(agent.kind.countsUntilExit ? "Running" : agent.backgroundRuns > 0 ? "Background run" : (agent.isWorking ? "Working" : "Idle"))
+                                .foregroundStyle(agent.isWorking ? .primary : .secondary)
                         } label: {
                             Text(agent.sessions > 1 ? "\(agent.kind.name) (\(agent.sessions) sessions)" : agent.kind.name)
                         }
                     }
                 }
-            }
-
-            Section("Works with") {
-                Text(AgentKind.all.map(\.name).joined(separator: ", "))
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Section {
@@ -245,52 +255,53 @@ struct AgentSettingsView: View {
             } header: {
                 Text("Your own agents")
             } footer: {
-                Text("Built your own agent, with LangChain or a script? Type its script or command name. Your Mac stays awake for as long as it runs, and lets go when it ends.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Note("Type a script or command name. Your Mac stays awake until it ends.")
             }
             .disabled(!prefs.agentMode)
         }
-        .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize()
+        .settingsForm()
     }
 }
 
-// MARK: - Safety
+// MARK: - Screen
 
-struct SafetySettingsView: View {
+struct ScreenSettingsView: View {
     @Bindable var prefs = Preferences.shared
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Turn off when the battery is low", isOn: $prefs.batteryGuard)
-                Picker("Low means", selection: $prefs.batteryGuardPercent) {
-                    ForEach([10, 15, 20, 30, 50], id: \.self) { percent in
-                        Text("\(percent)% or less").tag(percent)
+            if BuiltInScreen.supportsExtraBrightness {
+                Section {
+                    Toggle("Extra brightness", isOn: $prefs.extraBrightness)
+                    LabeledContent("Brightness") {
+                        HStack {
+                            Slider(value: Binding(
+                                get: { Double(prefs.extraBrightnessLevel) },
+                                set: { prefs.extraBrightnessLevel = Int($0.rounded()) }
+                            ), in: Double(Preferences.brightnessRange.lowerBound)...Double(Preferences.brightnessRange.upperBound), step: 10)
+                            Text("\(prefs.extraBrightnessLevel)%")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .frame(width: 40, alignment: .trailing)
+                        }
                     }
+                    .disabled(!prefs.extraBrightness)
+                    if !BrightnessKeys.hasPermission {
+                        LabeledContent("Brightness keys") {
+                            Button("Allow…") { BrightnessKeys.askPermission() }
+                        }
+                    }
+                } footer: {
+                    Note("Goes past 100% using the screen's HDR range. Pauses when the Mac is hot or the battery is low.")
                 }
-                .disabled(!prefs.batteryGuard)
-            } footer: {
-                Text("Only counts when you're not plugged in.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
-                Toggle("Turn off when the Mac gets hot", isOn: $prefs.heatGuard)
+                Toggle("Mac screen off with a monitor", isOn: $prefs.screenOffWithMonitor)
             } footer: {
-                Text("With the lid closed it stops at the first warm level. A closed Mac in a bag can't cool itself down.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Note("Comes back on its own when you unplug the monitor or quit.")
             }
         }
-        .formStyle(.grouped)
-        .frame(width: formWidth)
-        .fixedSize()
+        .settingsForm()
     }
 }
 
@@ -302,59 +313,35 @@ struct AboutView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 0) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
-                .frame(width: 112, height: 112)
-            VStack(spacing: 4) {
-                Text("Double Shot").font(.title.weight(.semibold))
-                Text("Version \(version)").foregroundStyle(.secondary)
+                .frame(width: 128, height: 128)
+                .shadow(color: .black.opacity(0.12), radius: 10, y: 5)
+            Text("Double Shot")
+                .font(.title.weight(.semibold))
+                .padding(.top, 8)
+            Text("Version \(version)")
+                .foregroundStyle(.secondary)
+                .padding(.top, 2)
+            Text("Made by Noah Elhadedy")
+                .font(.title3.weight(.medium))
+                .padding(.top, 20)
+            HStack(spacing: 8) {
+                Button("noahelhadedy.com") { NSWorkspace.shared.open(Links.website) }
+                Button("GitHub") { NSWorkspace.shared.open(Links.repository) }
+                Button("Show Welcome") { (NSApp.delegate as? AppDelegate)?.showWelcome() }
             }
-            .frame(maxWidth: .infinity)
-            Text("Keeps your Mac awake. With the lid closed too,\nand for as long as your AI agents are working.")
+            .controlSize(.large)
+            .padding(.top, 12)
+            Text("Free and open source, MIT License.\nCup icon from KeepingYouAwake by Marcel Dierkes.")
                 .multilineTextAlignment(.center)
-            VStack(spacing: 8) {
-                Text("Made by Noah Elhadedy").font(.headline)
-                HStack(spacing: 10) {
-                    LinkButton(title: "noahelhadedy.com", url: Links.website)
-                    LinkButton(title: "Source on GitHub", url: Links.repository)
-                }
-            }
-            .padding(.top, 4)
-            Button("Show the Welcome Again") {
-                (NSApp.delegate as? AppDelegate)?.showWelcome()
-            }
-            .buttonStyle(.link)
-            Text("Free and open source under the MIT License.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .padding(.top, 24)
         }
-        .padding(28)
+        .padding(EdgeInsets(top: 20, leading: 28, bottom: 28, trailing: 28))
         .frame(width: formWidth)
         .fixedSize()
-    }
-}
-
-private struct LinkButton: View {
-    let title: String
-    let url: URL
-
-    var body: some View {
-        Button {
-            NSWorkspace.shared.open(url)
-        } label: {
-            Label(title, systemImage: "arrow.up.right")
-                .labelStyle(TrailingIconLabelStyle())
-        }
-        .controlSize(.large)
-    }
-}
-
-private struct TrailingIconLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 4) {
-            configuration.title
-            configuration.icon.imageScale(.small)
-        }
     }
 }

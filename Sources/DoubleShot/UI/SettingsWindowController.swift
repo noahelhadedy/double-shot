@@ -19,7 +19,7 @@ final class SettingsWindowController: NSWindowController {
             case .general: AnyView(GeneralSettingsView())
             case .lid: AnyView(LidSettingsView(engine: engine))
             case .agents: AnyView(AgentSettingsView(engine: engine))
-            case .safety: AnyView(SafetySettingsView())
+            case .screen: AnyView(ScreenSettingsView())
             case .about: AnyView(AboutView())
             }
             let hosting = NSHostingController(rootView: view)
@@ -44,5 +44,7 @@ final class SettingsWindowController: NSWindowController {
         NSApp.activate()
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
+        // No focus ring on the first switch when it opens, Tab still starts keyboard navigation
+        DispatchQueue.main.async { [weak self] in self?.window?.makeFirstResponder(nil) }
     }
 }

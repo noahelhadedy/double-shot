@@ -6,7 +6,7 @@ import Observation
 @MainActor
 @Observable
 final class UpdateChecker {
-    private(set) var newVersion: String?
+    fileprivate(set) var newVersion: String?
     private(set) var releasePage = URL(string: "https://github.com/noahelhadedy/double-shot/releases/latest")!
 
     @ObservationIgnored private var timer: Timer?
@@ -68,3 +68,9 @@ final class UpdateChecker {
         return false
     }
 }
+
+#if DEBUG
+extension UpdateChecker {
+    func pretendNew() { newVersion = "9.9" }
+}
+#endif

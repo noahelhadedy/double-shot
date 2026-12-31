@@ -7,4 +7,5 @@ enum Log {
     static let power = Logger(subsystem: subsystem, category: "Power")
     static let lid = Logger(subsystem: subsystem, category: "Lid")
     static let agents = Logger(subsystem: subsystem, category: "Agents")
+    static let display = Logger(subsystem: subsystem, category: "Display")
 }

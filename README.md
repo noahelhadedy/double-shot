@@ -6,8 +6,10 @@
   <a href="https://github.com/noahelhadedy/double-shot/releases/latest"><b>Download</b></a>
   &nbsp;·&nbsp;
   <code>brew install --cask noahelhadedy/tap/double-shot</code>
-  &nbsp;·&nbsp;
-  <a href="https://noahelhadedy.com">Made by Noah Elhadedy</a>
+</p>
+
+<p align="center">
+  Made by <a href="https://noahelhadedy.com"><b>Noah Elhadedy</b></a>
 </p>
 
 ---
@@ -16,39 +18,39 @@
 
 You start a long Claude Code or Codex run, close the lid, put the Mac in your bag, and the work stops. Without an external display, macOS sleeps the moment the lid closes. `caffeinate` and most keep-awake apps only stop *idle* sleep, and the ones that handle a closed lid don't know when your agents are done.
 
-Double Shot handles both:
+I made Double Shot to handle both:
 
 - **Stays awake while your agents work.** It notices when Claude Code, Codex, Gemini CLI, Cursor Agent, Copilot CLI, OpenCode, Amp or Aider are actually working, not just open. Background runs like `claude -p` or `codex exec` count until they end. Built your own agent, with LangChain or a script? Add its name in Settings and it counts too. A few minutes after everything is quiet, your Mac sleeps like normal again. No setup, no hooks.
 - **Keeps going with the lid closed.** After a one-time admin password, close the lid and the work carries on, on battery too. When it's done, Double Shot puts the Mac to sleep for you.
 - **Looks after the Mac.** A closed Mac in a bag can't cool down, so Double Shot stops at the first warm level, turns the dark display fully off, switches on Low Power Mode on battery, and lets go when the battery gets low.
 
-It still does the simple thing too: keep your Mac awake for a while, or until you turn it off.
-
-## First run
-
-The first time you open Double Shot, a short welcome walks you through everything it needs, one step at a time: open at login, lid closed mode (your password once), and AI agents. Skip anything you like and turn it on later. You can see the welcome again from Settings > About.
-
-<p align="center">
-  <img src="docs/welcome.png" width="480" alt="The welcome window, step two: open at login">
-</p>
+It still does the simple thing too: keep your Mac awake for a while, or until you turn it off. And it does two things for your screen: extra brightness past 100% on MacBook Pro XDR displays, and turning the Mac's own screen off while you work on a monitor.
 
 ## Using it
 
 <p align="center">
-  <img src="docs/demo.gif" width="412" alt="The panel: pick 30 minutes and the glass fills, pick until you turn it off, then off and it drains">
+  <img src="docs/demo.gif" width="412" alt="The panel: a click fills the two glasses with coffee and keeps the Mac awake, then 2 hours is picked, extra brightness is dragged up and back, and another click empties the glasses">
 </p>
 
-The mug in the menu bar is empty when Double Shot is off and full when it's keeping your Mac awake.
+**Click the cup** in the menu bar to keep your Mac awake. Click it again to let it sleep.
 
-Click the mug to open the panel:
+**Right click the cup** for everything else:
 
-- **The glass.** The coffee level is the time left and drains as it runs. Drag up on the glass to pour a duration, or click it to switch on and off.
-- **Quick picks.** 15 minutes, 30 minutes, 1 hour, 2 hours, 5 hours, or until you turn it off.
-- **Lid closed.** Keep working when the lid is shut. Needs a one-time setup (below).
-- **AI agents.** Stay awake by itself while agents work. Each switch has a line under it that says what's happening right now.
-- **Sleep Now.** Shows up while the lid hold is on, because Apple menu > Sleep does nothing then.
+- **The two glasses.** They are the on and off button. Full means awake, empty means off. Pick a time and the coffee goes down as the time runs out.
+- **How long.** 30 minutes, 1 hour, 2 hours, 5 hours, or ∞ for until you turn it off.
+- **Extra brightness.** Drag to go from 100% up to 160%. Drag all the way left to turn it off. Only on Macs with an XDR display.
+- **Screen off.** Turns the Mac's own screen off while a monitor is connected. It comes back when you unplug the monitor.
+- **Lid closed.** Keeps working when the lid is shut. Needs a [one-time setup](#lid-closed-mode).
+- **AI agents.** Stays awake by itself while your agents work.
+- **The gear.** Settings and Quit. Sleep Now shows up here while Double Shot is keeping a closed Mac awake, because Apple menu > Sleep does nothing then.
 
-Option click the mug to switch it on or off without opening the panel. You can swap these in Settings > General.
+## First run
+
+The first time you open it, one small window asks for three things: open at login, stay awake while AI agents work, and keep going with the lid closed. Turn on what you want and click Start. You can change all of it later, and see this window again from Settings > About.
+
+<p align="center">
+  <img src="docs/welcome.png" width="440" alt="The welcome window with three choices: open at login, stay awake while AI agents work, keep going with the lid closed">
+</p>
 
 ## Install
 
@@ -70,7 +72,7 @@ Or by hand:
 
 ### Lid closed mode
 
-macOS has no public switch for "don't sleep when the lid closes". The only way is `pmset disablesleep`, which needs root. So the first time, Double Shot asks for your password once (panel > Lid closed > Set up, or Settings > Lid Closed) and adds one rule to `/etc/sudoers.d/doubleshot`. The rule lets your user run exactly these four commands without a password, nothing else:
+macOS has no public switch for "don't sleep when the lid closes". The only way is `pmset disablesleep`, which needs root. So the first time, Double Shot asks for your password once (Settings > Lid Closed > Allow) and adds one rule to `/etc/sudoers.d/doubleshot`. The rule lets your user run exactly these four commands without a password, nothing else:
 
 ```
 /usr/bin/pmset -a disablesleep 1
@@ -88,8 +90,9 @@ With an external display connected, a closed lid is a normal desk setup, so the 
 - If Double Shot crashes or is force quit while it holds the lid, a small watchdog it left running turns sleep back on within a few seconds.
 - The next time it opens, it also undoes anything an earlier run left behind.
 - Heat: it stops when the Mac gets hot, and at the first warm level when the lid is closed in a bag.
-- Battery: it stops at 20% on battery by default (Settings > Safety).
-- Updates: once a day it asks GitHub whether a newer version is out and shows a small note in the panel. It's a plain request with no personal data. Turn it off in Settings > General.
+- Battery: it stops at 20% on battery by default. Change it in Settings > General.
+- Extra brightness pauses when the Mac is hot or the battery is low.
+- Updates: once a day it asks GitHub whether a newer version is out, and tells you in the gear menu. It's a plain request with no personal data. Turn it off in Settings > General.
 
 ## If your Mac won't sleep
 
@@ -109,8 +112,8 @@ If Low Power Mode stayed on, run `sudo pmset -b lowpowermode 0`.
 
 ## Uninstall
 
-1. Open Double Shot, go to **Settings > Lid Closed** and click **Remove Permission**. This removes the sudoers rule and turns sleep back on.
-2. In **Settings > General**, turn off **Open Double Shot when you log in**.
+1. Open Double Shot, go to **Settings > Lid Closed** and click **Remove**. This removes the sudoers rule and turns sleep back on.
+2. In **Settings > General**, turn off **Open at login**.
 3. Quit Double Shot and move it to the Trash, or with Homebrew run `brew uninstall --cask --zap double-shot`.
 
 If you already deleted the app, clean up by hand:
@@ -145,7 +148,7 @@ Want another agent supported out of the box? Add it to [`AgentKind.swift`](Sourc
 
 ```sh
 open -g "doubleshot://on?minutes=30"   # on for 30 minutes
-open -g "doubleshot://on"              # on with your default duration
+open -g "doubleshot://on"              # on until you turn it off
 open -g "doubleshot://off"
 open -g "doubleshot://toggle"
 open -g "doubleshot://panel"           # open the panel
@@ -169,11 +172,15 @@ Quit the installed app before running a development build, since only one copy r
 log stream --predicate 'subsystem == "com.noahelhadedy.DoubleShot"'
 ```
 
-`scripts/make-icon.py` turns a square artwork into the app icon and needs Pillow (`pip3 install pillow`).
+`scripts/icon/build.py` makes the app icon and `scripts/icon/glasses.py` makes the glasses in the panel. Both need Pillow and NumPy (`pip3 install pillow numpy`).
+
+## Made by
+
+Double Shot is designed and built by **[Noah Elhadedy](https://noahelhadedy.com)**, a product designer. If it saved one of your runs, a star helps other people find it.
 
 ## Credits
 
-Inspired by [KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake) by Marcel Dierkes and [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) by William Gustafson. Double Shot is its own code, written from scratch in Swift.
+The menu bar cup is from [KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake) by Marcel Dierkes (MIT). Double Shot is also inspired by that app and by [Amphetamine](https://apps.apple.com/app/amphetamine/id937984704) by William Gustafson. The rest of the code is its own, written in Swift.
 
 ## License
 

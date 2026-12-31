@@ -1,7 +1,26 @@
 import AppKit
 import SwiftUI
 
-/// A borderless glass panel that drops down from the menu bar, closes on any outside click or Esc.
+/// The panel's own surface. The window's shadow would follow the clear corners badly, so the shadow
+/// is ours, in a clear margin around it.
+private struct PanelSurface: ViewModifier {
+    static let margin: CGFloat = 44
+    private let shape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                shape
+                    .fill(Theme.panel)
+                    .shadow(color: .black.opacity(0.05), radius: 1, y: 1)
+                    .shadow(color: .black.opacity(0.18), radius: 18, y: 12)
+            }
+            .overlay { shape.strokeBorder(.primary.opacity(0.08), lineWidth: 0.5).allowsHitTesting(false) }
+            .padding(Self.margin)
+    }
+}
+
+/// A borderless panel that drops down from the menu bar, closes on any outside click or Esc.
 @MainActor
 final class PanelController {
     private final class Panel: NSPanel {
@@ -10,6 +29,7 @@ final class PanelController {
 
     private let panel: Panel
     private let engine: AwakeEngine
+    private let screen: BuiltInScreen
     private let openSettings: (SettingsTab) -> Void
     private var outsideClickMonitor: Any?
     private var insideClickMonitor: Any?
@@ -21,17 +41,18 @@ final class PanelController {
 
     var isShown: Bool { panel.isVisible }
 
-    init(engine: AwakeEngine, openSettings: @escaping (SettingsTab) -> Void) {
+    init(engine: AwakeEngine, screen: BuiltInScreen, openSettings: @escaping (SettingsTab) -> Void) {
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
         panel.level = .popUpMenu
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
         panel.animationBehavior = .utilityWindow
 
         self.engine = engine
+        self.screen = screen
         self.openSettings = openSettings
 
         // Content grows and shrinks (agents come and go): keep the top edge under the menu bar
@@ -45,15 +66,16 @@ final class PanelController {
     }
 
     func show(below button: NSStatusBarButton) {
-        guard let buttonWindow = button.window else { return }
+        guard !isShown, let buttonWindow = button.window else { return }
         self.button = button
         anchor = buttonWindow.convertToScreen(button.convert(button.bounds, to: nil))
         // The content only exists while the panel is open, so its animations never run in the background
-        panel.contentViewController = makeContent()
+        putContent()
         placeUnderAnchor()
         button.highlight(true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
+        dropFocus()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.15
             panel.animator().alphaValue = 1
@@ -95,17 +117,28 @@ final class PanelController {
         panel.contentViewController = nil
     }
 
+    /// Sized before it's on screen, so it never opens at one size and jumps to another.
+    private func putContent() {
+        let content = makeContent()
+        panel.contentViewController = content
+        panel.setContentSize(content.view.fittingSize)
+    }
+
+    /// With keyboard navigation on, the first switch would open with a focus ring. Tab still starts it.
+    private func dropFocus() {
+        panel.makeFirstResponder(nil)
+        DispatchQueue.main.async { [weak self] in self?.panel.makeFirstResponder(nil) }
+    }
+
     private func makeContent() -> NSViewController {
         let root = PanelView(engine: engine,
+                             brightnessPause: { [weak screen] in screen?.pauseReason },
                              openSettings: { [weak self] tab in
                                  self?.close()
                                  self?.openSettings(tab)
                              },
-                             quit: { NSApp.terminate(nil) })
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.12)))
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-
+                             close: { [weak self] in self?.close() })
+            .modifier(PanelSurface())
         let hosting = NSHostingController(rootView: root)
         hosting.sizingOptions = .preferredContentSize
         return hosting
@@ -117,8 +150,21 @@ final class PanelController {
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
         let visible = screen?.visibleFrame ?? .zero
         var x = anchor.midX - size.width / 2
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let y = anchor.minY - size.height - 6
+        x = min(max(x, visible.minX + 8 - PanelSurface.margin), visible.maxX - size.width - 8 + PanelSurface.margin)
+        let y = anchor.minY - size.height - 6 + PanelSurface.margin
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 }
+
+#if DEBUG
+extension PanelController {
+    func showForPreview(at top: NSPoint) -> NSWindow {
+        putContent()
+        anchor = NSRect(x: top.x, y: top.y, width: 30, height: 24)
+        placeUnderAnchor()
+        panel.makeKeyAndOrderFront(nil)
+        dropFocus()
+        return panel
+    }
+}
+#endif

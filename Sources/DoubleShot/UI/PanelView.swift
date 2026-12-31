@@ -1,423 +1,297 @@
 import SwiftUI
 
-/// What opens from the menu bar cup.
+/// What the right click on the cup opens: the two glasses that turn it on and off, how long,
+/// extra brightness, and three round switches.
 struct PanelView: View {
     let engine: AwakeEngine
-    var openSettings: (SettingsTab) -> Void
-    var quit: () -> Void
-    @Bindable private var prefs = Preferences.shared
-
-    /// Pour stops, bottom to top. -1 = until turned off, 0 = off.
-    private static let stops = [0, 15, 30, 60, 120, 180, 300, 480, -1]
-    @State private var pourIndex: Int?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Why extra brightness is waiting (hot, low battery), nil when it isn't.
+    let brightnessPause: () -> String?
+    let openSettings: (SettingsTab) -> Void
+    let close: () -> Void
 
     var body: some View {
-        VStack(spacing: 12) {
-            hero
-            chips
-            if let cutoff = engine.lastCutoff, !engine.isAwake {
-                CutoffBanner(cutoff: cutoff)
-            }
-            modes
-            if let version = engine.updates.newVersion {
-                UpdateBanner(version: version, page: engine.updates.releasePage)
-            }
-            footer
-        }
-        .padding(12)
-        .frame(width: 340)
-        .focusEffectDisabled()
-    }
-
-    // MARK: - Hero
-
-    private var hero: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            HStack(spacing: 14) {
-                EspressoGlass(level: glassLevel, isSteaming: engine.isHeldForAgents && pourIndex == nil,
-                              pourLabel: pourLabel, isAnimated: !reduceMotion)
-                    .animation(reduceMotion ? nil : .spring(duration: 0.9, bounce: 0.12), value: glassLevel)
-                    .frame(width: 104, height: Self.glassHeight)
-                    .contentShape(Rectangle())
-                    .gesture(pourGesture)
-                    .onTapGesture { engine.toggle() }
-                    .help("Drag up to pour time, click to switch")
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Time left")
-                    .accessibilityValue("\(bigTitle == "∞" ? "Until you turn it off" : bigTitle). \(sentence)")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { engine.toggle() }
-                    .accessibilityAdjustableAction { direction in step(direction == .increment ? 1 : -1) }
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Group {
-                        if bigTitle == "∞" {
-                            Image(systemName: "infinity").font(.system(size: 34, weight: .bold))
-                                .accessibilityLabel("Until you turn it off")
-                        } else {
-                            Text(bigTitle).font(.system(size: 38, weight: .bold, design: .rounded))
-                        }
-                    }
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .foregroundStyle(Theme.cream)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                    Text(sentence)
-                        .font(.callout)
-                        .foregroundStyle(Theme.cream.opacity(0.75))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if engine.isLidHeld {
-                        Label("Safe to close the lid", systemImage: "laptopcomputer")
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Theme.crema)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Theme.crema.opacity(0.15), in: Capsule())
-                    }
+        // Ticks once a second, and only while the panel is open
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(spacing: 0) {
+                // The tick can be a second old when a press redraws this, and 2 hr would read 2 hr 1 min
+                status(now: max(context.date, Date()))
+                DurationRow(engine: engine)
+                    .padding(.top, 16)
+                if BuiltInScreen.supportsExtraBrightness {
+                    BrightnessBar(pause: brightnessPause())
+                        .padding(.top, 14)
                 }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
-            .background(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(LinearGradient(colors: [Theme.green, Theme.greenDeep], startPoint: .top, endPoint: .bottom))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(.white.opacity(0.08))
-            )
-        }
-    }
-
-    private var glassLevel: Double {
-        if let pourIndex { return Double(pourIndex) / Double(Self.stops.count - 1) }
-        if engine.isManualOn, let end = engine.manualEnd, engine.manualMinutes > 0 {
-            return max(end.timeIntervalSinceNow, 0) / Double(engine.manualMinutes * 60) * 0.92
-        }
-        return engine.isAwake ? 0.92 : 0
-    }
-
-    private var pourLabel: String? {
-        guard let pourIndex else { return nil }
-        return Self.label(for: Self.stops[pourIndex])
-    }
-
-    private static let glassHeight: CGFloat = 150
-    /// The part of the glass that holds coffee, measured from the top of the glass view
-    /// (EspressoGlass draws the glass in the lower 72% and keeps 13% of that for the base).
-    private static let liquidTop = glassHeight * 0.28
-    private static let liquidBottom = glassHeight - glassHeight * 0.72 * 0.13
-
-    /// Keyboard and VoiceOver: one pour stop up or down from where it is now.
-    private func step(_ delta: Int) {
-        let current = engine.isManualOn ? (Self.stops.firstIndex(of: engine.manualEnd == nil ? -1 : engine.manualMinutes) ?? 0) : 0
-        let next = min(max(current + delta, 0), Self.stops.count - 1)
-        let minutes = Self.stops[next]
-        if minutes == 0 { engine.turnOff() } else { engine.turnOn(minutes: max(minutes, 0)) }
-    }
-
-    private var pourGesture: some Gesture {
-        DragGesture(minimumDistance: 10)
-            .onChanged { value in
-                // The higher the pointer over the coffee, the fuller the shot
-                let span = Self.liquidBottom - Self.liquidTop
-                let fraction = 1 - min(max((value.location.y - Self.liquidTop) / span, 0), 1)
-                let index = Int((fraction * Double(Self.stops.count - 1)).rounded())
-                if index != pourIndex {
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                    pourIndex = index
-                }
-            }
-            .onEnded { _ in
-                guard let index = pourIndex else { return }
-                let minutes = Self.stops[index]
-                if minutes == 0 { engine.turnOff() } else { engine.turnOn(minutes: max(minutes, 0)) }
-                withAnimation(.easeOut(duration: 0.2)) { pourIndex = nil }
-            }
-    }
-
-    private var bigTitle: String {
-        if let pourIndex { return Self.label(for: Self.stops[pourIndex]) }
-        if engine.isManualOn {
-            guard let end = engine.manualEnd else { return "∞" }
-            return Self.clock(end.timeIntervalSinceNow)
-        }
-        if engine.isHeldForAgents { return "Brewing" }
-        return "Off"
-    }
-
-    private var sentence: String {
-        if pourIndex != nil { return "Let go to pour." }
-        let working = engine.agents.running.filter(\.isWorking).map(\.kind.name)
-        if engine.isManualOn {
-            if !working.isEmpty { return "\(Self.names(working)) working too." }
-            return engine.manualEnd == nil ? "Awake until you say stop." : "Then your Mac sleeps like normal."
-        }
-        if engine.isHeldForAgents {
-            // The user's own agents go by name below, they aren't one-shot runs to them
-            if engine.agents.running.contains(where: { $0.backgroundRuns > 0 && !$0.kind.countsUntilExit }) {
-                return "A background run is going. I'll stay up until it's done."
-            }
-            if working.isEmpty { return "Your agents just finished. Letting go in a few minutes." }
-            return "\(Self.names(working)) working. I'll stay up until it's done."
-        }
-        if engine.isAgentHoldSuppressed { return "Paused until your agents finish." }
-        if prefs.agentMode { return "Sleeps like normal, and wakes up by itself when an agent starts working." }
-        return "Your Mac sleeps like normal. Drag up on the glass to pour some time."
-    }
-
-    /// "Claude Code is" or "Claude Code and Codex are".
-    static func names(_ names: [String]) -> String {
-        "\(ListFormatter.localizedString(byJoining: names)) \(names.count == 1 ? "is" : "are")"
-    }
-
-    static func label(for minutes: Int) -> String {
-        switch minutes {
-        case 0: "Off"
-        case -1: "∞"
-        case ..<60: "\(minutes)m"
-        default: "\(minutes / 60)h"
-        }
-    }
-
-    static func clock(_ seconds: TimeInterval) -> String {
-        let total = max(Int(seconds.rounded(.up)), 0)
-        let hours = total / 3600, minutes = (total % 3600) / 60, secs = total % 60
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, secs) : String(format: "%d:%02d", minutes, secs)
-    }
-
-    // MARK: - Quick picks
-
-    private var chips: some View {
-        HStack(spacing: 6) {
-            ForEach([15, 30, 60, 120, 300, 0], id: \.self) { minutes in
-                let selected = engine.isManualOn && engine.manualMinutes == minutes
-                Button(minutes == 0 ? "∞" : Self.label(for: minutes)) {
-                    selected ? engine.turnOff() : engine.turnOn(minutes: minutes)
-                }
-                .buttonStyle(ChipButtonStyle(isSelected: selected))
-                .accessibilityLabel(minutes == 0 ? "Until you turn it off" : StatusItemController.durations.first { $0.minutes == minutes }?.title ?? "")
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                switches
+                    .padding(.top, 18)
             }
         }
+        .padding(20)
+        .frame(width: 300)
+        .overlay(alignment: .topTrailing) { gear.padding(14) }
     }
 
-    // MARK: - Modes
-
-    private var lidOn: Bool {
-        engine.isLidSetUp && prefs.lidClosed
+    @ViewBuilder
+    private func status(now: Date) -> some View {
+        let words = StatusWords(engine: engine, now: now)
+        Button { engine.toggle() } label: {
+            Glasses(level: level(now: now))
+        }
+        .buttonStyle(GlassesPress())
+        .padding(.top, 2)
+        .accessibilityLabel("Keep the Mac awake")
+        .accessibilityValue(engine.isAwake ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+        VStack(spacing: 1) {
+            Text(words.title)
+                .font(.system(size: 17, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.ink)
+            Text(words.detail)
+                .foregroundStyle(Theme.soft)
+        }
+        .lineLimit(1)
+        .padding(.top, 12)
+        .accessibilityElement(children: .combine)
     }
 
-    private var modes: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    /// Full until it's turned off by hand; with a duration the coffee goes down with the time left.
+    private func level(now: Date) -> Double {
+        guard engine.isAwake else { return 0 }
+        guard engine.isManualOn, let end = engine.manualEnd, engine.manualMinutes > 0 else { return 1 }
+        let left = end.timeIntervalSince(now) / Double(engine.manualMinutes * 60)
+        // In small steps, so it isn't animating all the time. Never looks empty while it's still on.
+        return min(max((left * 120).rounded() / 120, 0.12), 1)
+    }
+
+    private var switches: some View {
+        @Bindable var prefs = engine.prefs
+        return HStack(alignment: .top, spacing: 0) {
             if SystemState.hasLid {
-                ModeRow(symbol: "laptopcomputer", title: "Lid closed", detail: lidDetail, isOn: lidOn) {
-                    if engine.isLidSetUp {
-                        Toggle("Lid closed", isOn: $prefs.lidClosed)
-                            .accessibilityHint(lidDetail)
-                    } else {
-                        Button("Set up") { openSettings(.lid) }
-                            .controlSize(.small)
-                    }
-                }
+                Toggle(isOn: $prefs.screenOffWithMonitor) { Label("Screen off", systemImage: "display") }
+                    .help("Turns the Mac's own screen off while a monitor is plugged in")
+                Toggle(isOn: Binding(
+                    get: { engine.isLidSetUp && prefs.lidClosed },
+                    set: { engine.isLidSetUp ? prefs.lidClosed = $0 : openSettings(.lid) }
+                )) { Label("Lid closed", systemImage: "laptopcomputer") }
+                    .help("Stays awake with the lid closed")
             }
-            ModeRow(symbol: "sparkles", title: "AI agents", detail: agentDetail, isOn: prefs.agentMode) {
-                Toggle("AI agents", isOn: $prefs.agentMode)
-                    .accessibilityHint(agentDetail)
-            }
-            if prefs.agentMode, !engine.agents.running.isEmpty {
-                AgentsList(agents: engine.agents.running)
-                    .padding(.leading, 42)
-            }
+            Toggle(isOn: $prefs.agentMode) { Label("AI agents", systemImage: "terminal") }
+                .help("Stays awake while your AI agents work")
         }
-        .toggleStyle(.switch)
-        .labelsHidden()
-        .tint(Theme.crema)
-        .padding(12)
-        .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .toggleStyle(RoundSwitch())
     }
 
-    private var lidDetail: String {
-        guard engine.isLidSetUp else { return "Needs your password once." }
-        guard lidOn else { return "Closing the lid puts your Mac to sleep." }
-        return engine.isAwake ? "Close the lid and the work keeps going." : "While it's on, closing the lid won't stop the work."
-    }
-
-    /// What agents mode is doing right now, in one plain line.
-    private var agentDetail: String {
-        guard prefs.agentMode else { return "Off. Agents won't keep your Mac awake." }
-        let running = engine.agents.running
-        guard !running.isEmpty else { return "None open. I'll stay up by myself once one starts working." }
-        if let cutoff = engine.lastCutoff, !engine.isAwake {
-            return cutoff == .heat ? "Stopped because your Mac got warm." : "Stopped because the battery is low."
-        }
-        if engine.isAgentHoldSuppressed { return "Paused by you until they finish." }
-        let lidPart = lidOn ? ", lid closed too." : "."
-        let background = running.filter { !$0.kind.countsUntilExit }.reduce(0) { $0 + $1.backgroundRuns }
-        if background > 0 {
-            return (background == 1 ? "A background run is going" : "\(background) background runs are going")
-                + ". Staying up until done" + lidPart
-        }
-        let working = running.filter(\.isWorking).map(\.kind.name)
-        if !working.isEmpty {
-            return "\(Self.names(working)) working. Staying up" + lidPart
-        }
-        if engine.isHeldForAgents { return "Just finished. Letting go in a few minutes." }
-        let sessions = running.reduce(0) { $0 + $1.sessions }
-        return sessions == 1 ? "Open but idle, so your Mac can sleep." : "\(sessions) open, all idle, so your Mac can sleep."
-    }
-
-    // MARK: - Footer
-
-    private var footer: some View {
-        HStack {
-            Button { openSettings(.general) } label: { Label("Settings", systemImage: "gearshape") }
-            Spacer()
-            if engine.isLidHeld {
-                // Apple menu > Sleep does nothing while the lid hold is on
-                Button { engine.sleepNow() } label: { Label("Sleep Now", systemImage: "moon") }
+    private var gear: some View {
+        Menu {
+            if let version = engine.updates.newVersion {
+                Button("Get Version \(version)…") { close(); NSWorkspace.shared.open(engine.updates.releasePage) }
             }
-            Button("Quit", action: quit)
+            // Apple menu > Sleep does nothing while the lid hold is on
+            if engine.isLidHeld { Button("Sleep Now") { close(); engine.sleepNow() } }
+            Button("Settings…") { openSettings(.general) }
+            Divider()
+            Button("Quit Double Shot") { NSApp.terminate(nil) }
+        } label: {
+            Image(systemName: "gearshape")
+                .font(.system(size: 14))
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
         }
-        .buttonStyle(QuietButtonStyle())
-        .labelStyle(.titleAndIcon)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .foregroundStyle(Theme.soft)
+        .fixedSize()
+        .accessibilityLabel("Settings and more")
     }
 }
 
-// MARK: - Pieces
+// MARK: - The glasses
 
-private struct ModeRow<Control: View>: View {
-    let symbol: String
-    let title: String
-    let detail: String
-    let isOn: Bool
-    @ViewBuilder var control: Control
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(isOn ? Theme.greenDeep : .secondary)
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(isOn ? AnyShapeStyle(Theme.crema) : AnyShapeStyle(.primary.opacity(0.08))))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.callout.weight(.semibold))
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
-                    .animation(.easeInOut(duration: 0.2), value: detail)
-            }
-            Spacer(minLength: 8)
-            control
-        }
-    }
-}
-
-private struct AgentsList: View {
-    let agents: [AgentMonitor.Status]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ForEach(agents) { agent in
-                HStack(spacing: 8) {
-                    PulseDot(isActive: agent.isWorking)
-                    Text(agent.kind.name).font(.callout.weight(.medium))
-                    if agent.sessions > 1 {
-                        Text("×\(agent.sessions)").font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Text(agent.kind.countsUntilExit ? "Running" : agent.backgroundRuns > 0 ? "Background run" : (agent.isWorking ? "Working" : "Idle"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(agent.backgroundRuns > 0 ? Theme.cremaInk : (agent.isWorking ? Color.green : .secondary))
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct PulseDot: View {
-    let isActive: Bool
-    @State private var pulse = false
+/// Two glasses of espresso, drawn from pictures of every level between empty and full
+/// (scripts/icon/glasses.py makes them).
+struct Glasses: View {
+    static let size = CGSize(width: 138, height: 112)
+    let level: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Circle()
-            .fill(isActive ? Color.green : Color.secondary.opacity(0.5))
-            .frame(width: 7, height: 7)
-            .background(
-                Circle()
-                    .fill(Color.green.opacity(isActive ? 0.35 : 0))
-                    .scaleEffect(pulse ? 2.6 : 1)
-                    .opacity(pulse ? 0 : 1)
-            )
-            .onAppear(perform: restart)
-            .onChange(of: isActive) { restart() }
+        Pour(level: level)
+            .frame(width: Self.size.width, height: Self.size.height)
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.9), value: level)
     }
 
-    private func restart() {
-        pulse = false
-        guard isActive, !reduceMotion else { return }
-        withAnimation(.easeOut(duration: 1.4).repeatForever(autoreverses: false)) { pulse = true }
-    }
-}
+    private struct Pour: View, @preconcurrency Animatable {
+        var level: Double
+        @Environment(\.colorScheme) private var scheme
 
-private struct CutoffBanner: View {
-    let cutoff: AwakeEngine.Cutoff
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: cutoff == .heat ? "thermometer.high" : "battery.25")
-                .foregroundStyle(.orange)
-            Text(cutoff == .heat ? "Your Mac got too warm, so I let it rest." : "Battery got low, so I let it sleep.")
-            Spacer(minLength: 0)
+        var animatableData: Double {
+            get { level }
+            set { level = newValue }
         }
-        .font(.callout)
-        .padding(10)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
 
-private struct UpdateBanner: View {
-    let version: String
-    let page: URL
-    @State private var copied = false
-
-    /// Installed with Homebrew: updating there keeps brew in sync and skips the Gatekeeper steps.
-    private static let isHomebrew = ["/opt/homebrew/Caskroom/double-shot", "/usr/local/Caskroom/double-shot"]
-        .contains { FileManager.default.fileExists(atPath: $0) }
-
-    var body: some View {
-        Button {
-            if Self.isHomebrew {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("brew upgrade --cask double-shot", forType: .string)
-                copied = true
-            } else {
-                NSWorkspace.shared.open(page)
-            }
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.cremaInk)
-                Text("Version \(version) is out")
-                Spacer(minLength: 0)
-                if Self.isHomebrew {
-                    Text(copied ? "Copied, paste in Terminal" : "Copy brew upgrade").foregroundStyle(.secondary)
-                } else {
-                    Text("Get it").foregroundStyle(.secondary)
-                    Image(systemName: "arrow.up.right").imageScale(.small).foregroundStyle(.secondary)
+        var body: some View {
+            let frames = Self.frames
+            let place = min(max(level, 0), 1) * Double(max(frames.count - 1, 0))
+            ZStack {
+                if let shadow = Self.shadow {
+                    Image(nsImage: shadow).resizable().opacity(scheme == .dark ? 0.7 : 1)
+                }
+                if !frames.isEmpty {
+                    Image(nsImage: frames[Int(place)]).resizable()
+                    // The next picture fades in over this one, so the coffee moves without steps
+                    if place > floor(place) {
+                        Image(nsImage: frames[Int(place) + 1]).resizable().opacity(place - floor(place))
+                    }
                 }
             }
-            .font(.callout)
-            .padding(10)
-            .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+        }
+
+        private static let shadow = Bundle.main.image(forResource: "GlassesShadow")
+        private static let frames = (0...40).compactMap { Bundle.main.image(forResource: String(format: "Glasses%02d", $0)) }
+    }
+}
+
+private struct GlassesPress: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Controls
+
+private struct DurationRow: View {
+    let engine: AwakeEngine
+    private static let durations: [(minutes: Int, label: String, spoken: String)] = [
+        (30, "30m", "30 minutes"), (60, "1h", "1 hour"), (120, "2h", "2 hours"), (300, "5h", "5 hours"), (0, "", "Until I turn it off"),
+    ]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.durations, id: \.minutes) { duration in
+                let isPicked = engine.isManualOn && engine.manualMinutes == duration.minutes
+                Button { engine.turnOn(minutes: duration.minutes) } label: {
+                    Group {
+                        if duration.minutes == 0 { Image(systemName: "infinity") } else { Text(duration.label) }
+                    }
+                    .fontWeight(.medium)
+                    .foregroundStyle(isPicked ? Theme.ink : Theme.soft)
+                    .frame(maxWidth: .infinity, minHeight: 32)
+                    .background { if isPicked { Capsule().fill(Theme.quiet) } }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(duration.spoken)
+                .accessibilityAddTraits(isPicked ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Stay awake for")
+    }
+}
+
+/// Drag it anywhere. All the way left is the normal screen, so it needs no switch.
+private struct BrightnessBar: View {
+    let pause: String?
+    @Bindable private var prefs = Preferences.shared
+    private static let range = Preferences.brightnessRange
+    /// This close to normal counts as off.
+    private static let offBelow = range.lowerBound + 3
+
+    init(pause: String?) { self.pause = pause }
+
+    private var level: Int { prefs.extraBrightness ? prefs.extraBrightnessLevel : Self.range.lowerBound }
+
+    var body: some View {
+        GeometryReader { area in
+            let share = Double(level - Self.range.lowerBound) / Double(Self.range.count - 1)
+            ZStack(alignment: .leading) {
+                Theme.track
+                Theme.trackFill.frame(width: area.size.width * share)
+                HStack(spacing: 10) {
+                    Image(systemName: "sun.max.fill").font(.system(size: 15))
+                    // The reason is a sentence, so it takes the whole bar
+                    Text(prefs.extraBrightness ? pause ?? "Extra brightness" : "Extra brightness").fontWeight(.medium)
+                    Spacer(minLength: 4)
+                    if pause == nil || !prefs.extraBrightness {
+                        Text(value).monospacedDigit().foregroundStyle(Theme.soft)
+                    }
+                }
+                .foregroundStyle(Theme.ink)
+                .lineLimit(1)
+                .padding(.leading, 16)
+                .padding(.trailing, 18)
+            }
+            .clipShape(Capsule())
+            .contentShape(Capsule())
+            .gesture(DragGesture(minimumDistance: 0)
+                .onChanged { set(share: $0.location.x / area.size.width) }
+                .onEnded { _ in if level < Self.offBelow { turnOff() } })
+        }
+        .frame(height: 48)
+        .accessibilityElement()
+        .accessibilityLabel("Extra brightness")
+        .accessibilityValue(value)
+        .accessibilityAdjustableAction { direction in
+            let next = level + (direction == .increment ? 10 : -10)
+            if next < Self.offBelow { turnOff() } else { set(level: next) }
+        }
+    }
+
+    private var value: String {
+        guard prefs.extraBrightness else { return "Off" }
+        return pause ?? (level < Self.offBelow ? "Off" : "\(level)%")
+    }
+
+    private func set(share: Double) {
+        set(level: Self.range.lowerBound + Int((share * Double(Self.range.count - 1)).rounded()))
+    }
+
+    /// Turns it on by itself, but not for a stray click at the left end.
+    private func set(level new: Int) {
+        let new = min(max(new, Self.range.lowerBound), Self.range.upperBound)
+        guard prefs.extraBrightness || new >= Self.offBelow else { return }
+        if prefs.extraBrightnessLevel != new { prefs.extraBrightnessLevel = new }
+        if !prefs.extraBrightness { prefs.extraBrightness = true }
+    }
+
+    /// Only when the drag ends: turning it off puts the old backlight level back.
+    private func turnOff() {
+        if prefs.extraBrightness { prefs.extraBrightness = false }
+    }
+}
+
+/// A round button with its name under it: dark when on, light gray when off.
+private struct RoundSwitch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label.labelStyle(Stacked(isOn: configuration.isOn))
         }
         .buttonStyle(.plain)
+        .accessibilityValue(configuration.isOn ? "On" : "Off")
+        .accessibilityAddTraits(.isToggle)
+    }
+
+    private struct Stacked: LabelStyle {
+        let isOn: Bool
+
+        func makeBody(configuration: Configuration) -> some View {
+            VStack(spacing: 6) {
+                configuration.icon
+                    .font(.system(size: 16))
+                    .foregroundStyle(isOn ? Theme.onInk : Theme.soft)
+                    .frame(width: 44, height: 44)
+                    .background(isOn ? Theme.ink : Theme.quiet, in: Circle())
+                configuration.title
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.soft)
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.15), value: isOn)
+        }
     }
 }

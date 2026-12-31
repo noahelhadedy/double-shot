@@ -101,6 +101,9 @@ enum LidHold {
     }
 
     private static func setFlag(_ url: URL, _ on: Bool) {
+        #if DEBUG
+        if Shell.isPretending { return }
+        #endif
         if on {
             FileManager.default.createFile(atPath: url.path, contents: Data())
         } else {
@@ -112,6 +115,9 @@ enum LidHold {
 
     @discardableResult
     static func setSleepDisabled(_ disabled: Bool) -> Bool {
+        #if DEBUG
+        if Shell.isPretending { return true }
+        #endif
         // Flag and watchdog go first, so a kill right after pmset still gets undone
         if disabled {
             sleepDisabledByUs = true
@@ -137,6 +143,9 @@ enum LidHold {
     /// Only the battery profile is touched, so the user's own settings for power adapter stay as they are.
     @discardableResult
     static func setLowPowerMode(_ enabled: Bool) -> Bool {
+        #if DEBUG
+        if Shell.isPretending { return true }
+        #endif
         let result = Shell.run("/usr/bin/sudo", ["-n", "/usr/bin/pmset", "-b", "lowpowermode", enabled ? "1" : "0"])
         Log.lid.notice("lowpowermode \(enabled ? 1 : 0) exited with \(result.status)")
         guard result.status == 0 else { return false }

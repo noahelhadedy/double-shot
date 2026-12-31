@@ -77,7 +77,7 @@ final class AwakeEngine {
             MainActor.assumeIsolated { self?.isPoweringOff = true }
         }
 
-        if prefs.turnOnAtLaunch { turnOn(minutes: prefs.defaultMinutes) }
+        if prefs.turnOnAtLaunch { turnOn(minutes: 0) }
         update()
     }
 
@@ -132,7 +132,7 @@ final class AwakeEngine {
     }
 
     func toggle() {
-        isAwake ? turnOff() : turnOn(minutes: prefs.defaultMinutes)
+        isAwake ? turnOff() : turnOn(minutes: 0)
     }
 
     /// Lets go of everything and sleeps right away. While the lid hold is on, Apple menu > Sleep
@@ -278,3 +278,23 @@ final class AwakeEngine {
         LidHold.heldInBag = heldInBag && !isShuttingDown
     }
 }
+
+#if DEBUG
+extension AwakeEngine {
+    /// A made up state for screenshots. Never starts anything.
+    func pretend(_ state: String) {
+        isLidSetUp = true
+        switch state {
+        case "timed":
+            // DS_LEFT: minutes left of the 2 hours
+            let left = Double(ProcessInfo.processInfo.environment["DS_LEFT"] ?? "") ?? 97
+            isManualOn = true; manualMinutes = 120; manualEnd = Date().addingTimeInterval(left * 60)
+        case "agents": isHeldForAgents = true; agents.pretendWorking()
+        case "hot": lastCutoff = .heat
+        case "off": break
+        case "setup": isLidSetUp = false
+        default: isManualOn = true; isLidHeld = true
+        }
+    }
+}
+#endif

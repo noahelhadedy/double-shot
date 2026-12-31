@@ -7,7 +7,7 @@ Pull requests are welcome, especially new agents in `Sources/DoubleShot/Agents/A
 - `Core/AwakeEngine.swift` makes every decision: your own sessions, agents, the lid hold and the heat and battery cutoffs.
 - `Core/LidHold.swift` installs and removes the sudoers rule, runs pmset, and starts the watchdog that turns sleep back on if the app dies.
 - `Agents/AgentMonitor.swift` judges each agent session; `AgentKind.swift` is the catalog; `ProcessTable.swift` reads the process list with libproc.
-- `UI/PanelView.swift` is the panel, `UI/SettingsView.swift` the Settings window, `UI/StatusItemController.swift` the menu bar mug.
+- `UI/PanelView.swift` is the panel, `UI/SettingsView.swift` the Settings window, `UI/StatusItemController.swift` the menu bar cup.
 
 ## Two rules
 

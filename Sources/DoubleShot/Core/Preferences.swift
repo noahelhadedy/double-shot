@@ -24,6 +24,9 @@ final class Preferences {
         static let heatGuard = "heatGuard"
         static let welcomeDone = "welcomeDone"
         static let checkForUpdates = "checkForUpdates"
+        static let extraBrightness = "extraBrightness"
+        static let extraBrightnessLevel = "extraBrightnessLevel"
+        static let screenOffWithMonitor = "screenOffWithMonitor"
     }
 
     private init() {
@@ -41,6 +44,9 @@ final class Preferences {
             Key.heatGuard: true,
             Key.welcomeDone: false,
             Key.checkForUpdates: true,
+            Key.extraBrightness: false,
+            Key.extraBrightnessLevel: 160,
+            Key.screenOffWithMonitor: false,
         ])
         keepDisplayOn = defaults.bool(forKey: Key.keepDisplayOn)
         defaultMinutes = defaults.integer(forKey: Key.defaultMinutes)
@@ -61,6 +67,9 @@ final class Preferences {
         heatGuard = defaults.bool(forKey: Key.heatGuard)
         welcomeDone = defaults.bool(forKey: Key.welcomeDone)
         checkForUpdates = defaults.bool(forKey: Key.checkForUpdates)
+        extraBrightness = defaults.bool(forKey: Key.extraBrightness)
+        extraBrightnessLevel = min(max(defaults.integer(forKey: Key.extraBrightnessLevel), Self.brightnessRange.lowerBound), Self.brightnessRange.upperBound)
+        screenOffWithMonitor = defaults.bool(forKey: Key.screenOffWithMonitor)
     }
 
     /// Fired after any setting changes, so the engine can re-check its state.
@@ -92,6 +101,14 @@ final class Preferences {
     var welcomeDone: Bool { didSet { save(welcomeDone, Key.welcomeDone) } }
     /// Asks GitHub once a day whether a newer version is out. Nothing else is sent.
     var checkForUpdates: Bool { didSet { save(checkForUpdates, Key.checkForUpdates) } }
+
+    // The Mac's own screen
+    /// Extra brightness on XDR screens, in percent of normal white. 160% matches BetterDisplay's upscaling top.
+    static let brightnessRange = 100...160
+    var extraBrightness: Bool { didSet { save(extraBrightness, Key.extraBrightness) } }
+    var extraBrightnessLevel: Int { didSet { save(extraBrightnessLevel, Key.extraBrightnessLevel) } }
+    /// Turn the Mac's screen off while a monitor is plugged in.
+    var screenOffWithMonitor: Bool { didSet { save(screenOffWithMonitor, Key.screenOffWithMonitor) } }
 
     private func save(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
