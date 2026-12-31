@@ -5,11 +5,12 @@ import Observation
 /// Agents the user added by name in Settings count for as long as they run.
 ///
 /// A session counts as working when:
-/// - it's a one-shot background run (`claude -p`, `codex exec`) that showed any sign of life in
+/// - it's a one-shot background run (`claude -p`, `codex exec`, `muse exec`) that showed any sign of life in
 ///   the last 20 minutes, since such a run works until it exits, or
 /// - in the last check it used real CPU itself or through the tool calls it started, or
 /// - it wrote its session log in the last 90 seconds (Claude Code logs per working directory,
-///   so each session gets its own; for other agents a write counts for all their sessions).
+///   so each session gets its own; for other agents a write counts for all their sessions), or
+/// - its log ends with something Claude hasn't answered yet, so it's thinking (`PendingTurn`).
 /// Each session is judged on its own, and its helpers (MCP servers, browsers, language
 /// servers) are left out, so an open session waiting for input lets the Mac sleep.
 @MainActor
@@ -60,6 +61,8 @@ final class AgentMonitor {
     /// A tool call that is still running counts as work even with no CPU (a docker build, a download,
     /// `gh run watch`), up to this age; older ones are background servers left running.
     private static let toolCallWindow: TimeInterval = 30 * 60
+    /// A message with no answer after this long isn't being thought about any more.
+    private static let thinkingWindow: TimeInterval = 30 * 60
     /// A log file nobody wrote to for this long is a finished session, stop checking it.
     private static let trackedFileLifetime: TimeInterval = 6 * 60 * 60
 
@@ -79,6 +82,8 @@ final class AgentMonitor {
     /// agent keeps open (Codex's session log, Cursor's database) when it's created and closed,
     /// so each check looks at these files for writes in between.
     @ObservationIgnored private var trackedFiles: [String: Date] = [:]
+    /// What each log said about an unanswered message, and the file date that was read at.
+    @ObservationIgnored private var pendingTurns: [String: (modified: Date, since: Date?)] = [:]
     @ObservationIgnored private var argumentsCache: [ProcessKey: [String]] = [:]
     @ObservationIgnored private var lastActive: [ProcessKey: Date] = [:]
     @ObservationIgnored private lazy var watcher = FolderWatcher { [weak self] path in
@@ -111,6 +116,7 @@ final class AgentMonitor {
         lastCheckAt = nil
         // Writes made while stopped aren't news when it starts again
         trackedFiles = [:]
+        pendingTurns = [:]
     }
 
     /// Files agents already had open before we started (after an update, or turning agents back on):
@@ -177,6 +183,25 @@ final class AgentMonitor {
         }
     }
 
+    /// When the messages still waiting for an answer were written, per project log folder.
+    private func unansweredMessages(now: Date) -> [String: [Date]] {
+        var result: [String: [Date]] = [:]
+        var read: [String: (modified: Date, since: Date?)] = [:]
+        for (path, modified) in trackedFiles where now.timeIntervalSince(modified) < Self.thinkingWindow {
+            for owner in owners(of: path) where owner.kind.logsPerProject {
+                guard let project = path.dropFirst(owner.folder.count + 1).split(separator: "/").first else { continue }
+                let known = pendingTurns[path].flatMap { $0.modified == modified ? $0 : nil }
+                let turn = known ?? (modified, PendingTurn.since(logAt: path))
+                read[path] = turn
+                if let since = turn.since, now.timeIntervalSince(since) < Self.thinkingWindow {
+                    result[owner.folder + "/" + project, default: []].append(since)
+                }
+            }
+        }
+        pendingTurns = read
+        return result
+    }
+
     /// The log folder of the session running in `pid`, when the agent keeps one per working
     /// directory and it exists. Claude names it after the path with every UTF-16 unit that isn't
     /// a letter or digit as a dash, and cuts names over 200 characters, adding a short hash.
@@ -207,6 +232,7 @@ final class AgentMonitor {
 
         let now = Date()
         checkTrackedFiles(now: now)
+        let unanswered = unansweredMessages(now: now)
         let elapsed = min(max(now.timeIntervalSince(lastCheckAt ?? now), 1), 60)
         let previousCheck = lastCheckAt?.timeIntervalSince1970
         let table = ProcessTable.snapshot()
@@ -271,12 +297,16 @@ final class AgentMonitor {
                 let busy = cpu / elapsed >= Self.busyCPUShare || runningToolCall
                 anyBusy = anyBusy || busy
                 // Its own log folder when it has one, so another session's writes don't count for it
-                let ownWrote = projectLogFolder(of: kind, pid: session.pid).map { folder in
+                let ownFolder = projectLogFolder(of: kind, pid: session.pid)
+                let ownWrote = ownFolder.map { folder in
                     lastProjectWrite[folder].map { now.timeIntervalSince($0) < Self.logWindow } ?? false
                 }
+                // Asked while this session was running, so not left over from one that crashed. Not a sign
+                // of life below: a stuck background run looks the same
+                let isThinking = ownFolder.flatMap { unanswered[$0] }?.contains { $0.timeIntervalSince1970 > session.startTime } ?? false
                 // No folder yet (Claude makes it on the first prompt): any write of this agent counts as
                 // work, but never keeps a background run alive, a stuck run would never go stale
-                anyWrote = anyWrote || (ownWrote ?? wroteLogs)
+                anyWrote = anyWrote || (ownWrote ?? wroteLogs) || isThinking
                 let signOfLife = busy || cpu > Self.signOfLifeCPU || (kind.logsPerProject ? ownWrote == true : wroteLogs)
 
                 let sessionKey = key(session)
